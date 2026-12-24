@@ -114,9 +114,16 @@ class ApkDownloader {
     var offset = canResume && await files.part.exists()
         ? await files.part.length()
         : 0;
-    if (release.size != null && offset >= release.size!) offset = 0;
+    final size = release.size ?? meta?['size'] as int?;
+    if (size != null && offset > size) offset = 0;
 
-    await _checkSpace(release.size, offset);
+    await _checkSpace(size, offset);
+
+    // Interrupted between the last byte and the end of verification.
+    if (size != null && offset == size) {
+      onProgress(offset, size);
+      return _finish(files.part, files.apk, release, offset, token);
+    }
 
     final client = httpClient();
     token._client = client;
@@ -148,7 +155,7 @@ class ApkDownloader {
           ? offset + response.contentLength
           : (release.size ?? 0);
       if (release.size == null && total > 0) await _checkSpace(total, offset);
-      await _writeMeta(files.meta, release, _validatorOf(response));
+      await _writeMeta(files.meta, release, _validatorOf(response), total);
       final received = await _write(
         response,
         files.part,
@@ -163,16 +170,7 @@ class ApkDownloader {
           'Connection closed early',
         );
       }
-      await _verify(files.part, release, received);
-      if (token.cancelled) throw const DownloadCancelled();
-
-      await files.part.rename(files.apk.path);
-      final invalid = await native.validateApk(files.apk.path);
-      if (invalid != null) {
-        await clear();
-        throw nativeError(invalid);
-      }
-      return files.apk.path;
+      return await _finish(files.part, files.apk, release, received, token);
     } catch (_) {
       // Closing the client surfaces as a random I/O error.
       if (token.cancelled) throw const DownloadCancelled();
@@ -181,6 +179,31 @@ class ApkDownloader {
       token._client = null;
       client.close(force: true);
     }
+  }
+
+  Future<String> _finish(
+    File part,
+    File apk,
+    AppRelease release,
+    int length,
+    DownloadToken token,
+  ) async {
+    await _verify(part, release, length);
+    if (token.cancelled) throw const DownloadCancelled();
+
+    await part.rename(apk.path);
+    final invalid = await native.validateApk(apk.path);
+    if (invalid != null) {
+      await clear();
+      // Android cannot parse an APK with a higher minSdk. When the checksum
+      // matched, the file is intact and downloading it again will not help.
+      final unsupported =
+          invalid == UpdateErrorCode.invalidFile.name && release.sha256 != null;
+      throw nativeError(
+        unsupported ? UpdateErrorCode.incompatible.name : invalid,
+      );
+    }
+    return apk.path;
   }
 
   // The system installer stages its own copy, hence the size counted twice.
@@ -298,9 +321,17 @@ class ApkDownloader {
     }
   }
 
-  Future<void> _writeMeta(File file, AppRelease release, String? validator) =>
-      file.writeAsString(
-        jsonEncode({'release': release.toJson(), 'validator': ?validator}),
-        flush: true,
-      );
+  Future<void> _writeMeta(
+    File file,
+    AppRelease release,
+    String? validator,
+    int total,
+  ) => file.writeAsString(
+    jsonEncode({
+      'release': release.toJson(),
+      'validator': ?validator,
+      if (total > 0) 'size': total,
+    }),
+    flush: true,
+  );
 }

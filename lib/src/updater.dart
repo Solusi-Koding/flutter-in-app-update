@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -37,7 +38,8 @@ class AppUpdater extends ChangeNotifier
   final UpdateSource? source;
   final UpdateChannel channel;
 
-  /// Minimum time between automatic checks. Failed checks do not count.
+  /// Minimum time between automatic checks, also across restarts. Failed checks
+  /// do not count, and Google Play or a mandatory update is checked every launch.
   final Duration checkInterval;
 
   /// How long "Later" silences the prompt for the same version.
@@ -79,6 +81,9 @@ class AppUpdater extends ChangeNotifier
   DownloadToken? _token;
   bool _discard = false;
   String? _apk;
+
+  /// The release was read from disk, without the headers its source may add.
+  bool _fromDisk = false;
   bool _awaitingPermission = false;
   bool _updating = false;
 
@@ -112,6 +117,11 @@ class AppUpdater extends ChangeNotifier
     final resolved = _resolveChannel(app);
     _set(UpdateState(channel: resolved, installed: app.version));
     if (resolved == UpdateChannel.play) _native.setPlayListener(_onPlayState);
+    try {
+      await _recall(app, resolved);
+    } catch (error) {
+      debugPrint('in_app_update_all: could not read the last check: $error');
+    }
     if (resolved == UpdateChannel.direct) {
       try {
         await _restore();
@@ -120,6 +130,60 @@ class AppUpdater extends ChangeNotifier
       }
     }
     _lifecycle ??= AppLifecycleListener(onResume: _onResume);
+  }
+
+  /// Brings back the last result, so a forced update stays forced offline.
+  Future<void> _recall(AppInfo app, UpdateChannel channel) async {
+    final raw = await _native.getPref('last_check');
+    if (raw == null) return;
+    final json = jsonDecode(raw) as Map<String, dynamic>;
+    if (json['installed'] != '${app.version}' ||
+        json['channel'] != channel.name) {
+      return;
+    }
+    final mandatory = json['mandatory'] == true;
+    final play = channel == UpdateChannel.play;
+    // Play tracks downloads on its own, and a forced update may have been
+    // withdrawn, so neither waits for the interval.
+    if (!play && !mandatory) {
+      final at = DateTime.fromMillisecondsSinceEpoch(json['at'] as int);
+      if (!at.isAfter(DateTime.now())) _lastCheck = at;
+    }
+    final release = switch (json['release']) {
+      final Map<String, dynamic> saved => AppRelease.fromJson(saved),
+      _ => null,
+    };
+    if (play ? !mandatory : release == null) return;
+    _storeAppId = json['appId'] as String?;
+    _fromDisk = true;
+    _set(
+      _value.copyWith(
+        status: UpdateStatus.available,
+        release: release,
+        mandatory: mandatory,
+        total: release?.size,
+      ),
+    );
+  }
+
+  Future<void> _remember(UpdateState state) async {
+    try {
+      await _native.setPref(
+        'last_check',
+        jsonEncode({
+          'at': DateTime.now().millisecondsSinceEpoch,
+          'installed': '${_app!.version}',
+          'channel': state.channel.name,
+          if (state.hasUpdate) ...{
+            'mandatory': state.mandatory,
+            'release': ?state.release?.toJson(),
+            'appId': ?_storeAppId,
+          },
+        }),
+      );
+    } catch (error) {
+      debugPrint('in_app_update_all: could not save the check: $error');
+    }
   }
 
   UpdateChannel _resolveChannel(AppInfo app) {
@@ -145,16 +209,21 @@ class AppUpdater extends ChangeNotifier
     final saved = await _downloader.restore();
     if (saved == null) return;
     final release = saved.release;
-    if (!release.version.isNewerThan(_app!.version)) {
+    final known = _value.release;
+    if (!release.version.isNewerThan(_app!.version) ||
+        (known?.version.isNewerThan(release.version) ?? false)) {
       await _downloader.clear();
       return;
     }
     _apk = saved.apk;
+    _fromDisk = true;
     _set(
       _value.copyWith(
         status: saved.apk == null ? UpdateStatus.paused : UpdateStatus.ready,
         release: release,
-        mandatory: release.isMandatoryFor(_app!.version),
+        mandatory: known?.isSameFileAs(release) ?? false
+            ? _value.mandatory
+            : release.isMandatoryFor(_app!.version),
         received: saved.partial,
         total: release.size ?? 0,
       ),
@@ -201,6 +270,7 @@ class AppUpdater extends ChangeNotifier
       };
       _lastCheck = DateTime.now();
       if (!_busy) _set(next);
+      await _remember(next);
     } catch (error) {
       debugPrint('in_app_update_all: check failed: $error');
       if (_busy) return _value;
@@ -244,7 +314,9 @@ class AppUpdater extends ChangeNotifier
     }
     final installed = _app!.version;
     final release = await source.fetch(_request);
-    if (release == null || !release.version.isNewerThan(installed)) {
+    if (release == null ||
+        !release.version.isNewerThan(installed) ||
+        await _isIncompatible(release)) {
       if (!_busy) {
         _apk = null;
         await _downloader.clear();
@@ -252,6 +324,7 @@ class AppUpdater extends ChangeNotifier
       return _fresh(UpdateStatus.upToDate);
     }
 
+    _fromDisk = false;
     final mandatory = release.isMandatoryFor(installed);
     final keepsFile =
         before.release?.isSameFileAs(release) == true &&
@@ -276,6 +349,26 @@ class AppUpdater extends ChangeNotifier
     );
   }
 
+  String _incompatibleId(AppRelease release) =>
+      '${release.version}|${release.sha256}|${_app!.sdkInt}';
+
+  /// Offering an APK this Android version cannot install would download it over
+  /// and over, and lock the user out when the update is mandatory.
+  Future<bool> _isIncompatible(AppRelease release) async {
+    if ((release.minSdk ?? 0) > _app!.sdkInt && _app!.sdkInt > 0) return true;
+    return await _native.getPref('incompatible') == _incompatibleId(release);
+  }
+
+  Future<void> _markIncompatible(AppRelease release) async {
+    try {
+      await _native.setPref('incompatible', _incompatibleId(release));
+    } catch (error) {
+      debugPrint('in_app_update_all: could not save the result: $error');
+    }
+    await _remember(_fresh(UpdateStatus.upToDate));
+    _set(_value.copyWith(mandatory: false));
+  }
+
   UpdateState _fresh(UpdateStatus status) => UpdateState(
     status: status,
     channel: _value.channel,
@@ -287,10 +380,12 @@ class AppUpdater extends ChangeNotifier
   Future<bool> _belowMinimum() async {
     try {
       final minimum = (await source?.fetch(_request))?.minVersion;
+      await _native.setPref('min_version', '${minimum ?? ''}');
       return minimum?.isNewerThan(_app!.version) ?? false;
     } catch (error) {
       debugPrint('in_app_update_all: could not read min_version: $error');
-      return false;
+      final saved = await _native.getPref('min_version') ?? '';
+      return AppVersion.tryParse(saved)?.isNewerThan(_app!.version) ?? false;
     }
   }
 
@@ -365,6 +460,12 @@ class AppUpdater extends ChangeNotifier
           await _updateDirect();
       }
     } catch (error) {
+      final release = _value.release;
+      if (release != null &&
+          error is UpdateException &&
+          error.code == UpdateErrorCode.incompatible) {
+        await _markIncompatible(release);
+      }
       _fail(error);
     } finally {
       _updating = false;
@@ -392,13 +493,15 @@ class AppUpdater extends ChangeNotifier
   }
 
   Future<bool> _download() async {
-    final release = _value.release!;
+    final before = _value;
     final token = _token = DownloadToken();
     _discard = false;
     _set(_value.copyWith(status: UpdateStatus.downloading));
     try {
+      if (_fromDisk && !await _refresh(before)) return false;
+      if (token.cancelled) throw const DownloadCancelled();
       _apk = await _downloader.download(
-        release,
+        _value.release!,
         token: token,
         onProgress: (received, total) => _set(
           _value.copyWith(
@@ -422,6 +525,26 @@ class AppUpdater extends ChangeNotifier
     } finally {
       _token = null;
     }
+  }
+
+  /// Fetches the release again before downloading one read from disk. Returns
+  /// false when it is gone; an unreachable source is left to the download.
+  Future<bool> _refresh(UpdateState before) async {
+    final UpdateState next;
+    try {
+      next = await _checkDirect(before);
+    } catch (error) {
+      debugPrint('in_app_update_all: could not refresh the release: $error');
+      return true;
+    }
+    await _remember(next);
+    if (!next.hasUpdate) {
+      await _downloader.clear();
+      _set(next);
+      return false;
+    }
+    _set(next.copyWith(status: UpdateStatus.downloading));
+    return true;
   }
 
   Future<void> _install() async {

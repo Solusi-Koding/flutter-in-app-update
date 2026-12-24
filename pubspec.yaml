@@ -1,6 +1,6 @@
 name: in_app_update_all
 description: "In-app updates in one widget: direct APK download and install, Google Play In-App Updates, and the App Store. Resume, checksums, forced updates, ready-made UI."
-version: 1.0.0
+version: 1.0.1
 homepage: https://github.com/Solusi-Koding/flutter-in-app-update
 repository: https://github.com/Solusi-Koding/flutter-in-app-update
 issue_tracker: https://github.com/Solusi-Koding/flutter-in-app-update/issues

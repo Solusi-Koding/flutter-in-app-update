@@ -60,6 +60,32 @@ void main() {
     expect(find.text('Update required'), findsOneWidget);
   });
 
+  testWidgets('closes when the release is withdrawn', (tester) async {
+    release = AppRelease(version: release.version, mandatory: true);
+    final updater = create();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppUpdateGate(updater: updater, child: const Text('home')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    release = AppRelease(version: AppVersion.tryParse('1.0.0')!);
+    await updater.check();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+
+    // A later release must be able to open it again.
+    release = AppRelease(version: AppVersion.tryParse('3.0.0')!);
+    await updater.check();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
   testWidgets('comes back when the app replaces its routes', (tester) async {
     final key = GlobalKey<NavigatorState>();
     await tester.pumpWidget(

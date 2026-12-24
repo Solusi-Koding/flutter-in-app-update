@@ -18,12 +18,16 @@ void main() {
   late FakeNative native;
   late AppRelease release;
 
-  AppUpdater create({UpdateSource? source, bool allowHttp = true}) {
+  AppUpdater create({
+    UpdateSource? source,
+    bool allowHttp = true,
+    Duration checkInterval = Duration.zero,
+  }) {
     final updater = AppUpdater(
       source: source ?? UpdateSource.custom((_) => release),
       native: native,
       allowHttp: allowHttp,
-      checkInterval: Duration.zero,
+      checkInterval: checkInterval,
     );
     addTearDown(updater.dispose);
     return updater;
@@ -294,6 +298,124 @@ void main() {
     });
   });
 
+  group('devices the APK does not support', () {
+    test('are not offered a release above their API level', () async {
+      native.sdkInt = 23;
+      release = AppRelease(
+        version: release.version,
+        url: server.url,
+        minSdk: 24,
+        mandatory: true,
+      );
+      expect((await create().check()).status, UpdateStatus.upToDate);
+      native.sdkInt = 24;
+      expect((await create().check()).status, UpdateStatus.available);
+    });
+
+    test('download it once at most and are not locked out', () async {
+      native.invalid = 'invalidFile';
+      release = AppRelease(
+        version: release.version,
+        url: server.url,
+        sha256: apkSha,
+        mandatory: true,
+      );
+      final updater = create();
+      await updater.check();
+      await updater.update();
+      expect(updater.value.error!.code, UpdateErrorCode.incompatible);
+      expect(updater.value.mandatory, isFalse);
+
+      expect((await create().check()).status, UpdateStatus.upToDate);
+      native.sdkInt++;
+      expect((await create().check()).status, UpdateStatus.available);
+    });
+  });
+
+  group('after a restart', () {
+    var fetches = 0;
+    var online = true;
+    final source = UpdateSource.custom((_) {
+      if (!online) throw const SocketException('off');
+      fetches++;
+      return release;
+    });
+
+    setUp(() {
+      fetches = 0;
+      online = true;
+    });
+
+    AppUpdater launch() =>
+        create(source: source, checkInterval: const Duration(hours: 6));
+
+    test('the check interval still applies', () async {
+      await launch().check(force: false);
+      final state = await launch().check(force: false);
+      expect(state.status, UpdateStatus.available);
+      expect(fetches, 1);
+
+      native.version = AppVersion.tryParse('1.0.1')!;
+      await launch().check(force: false);
+      expect(fetches, 2);
+    });
+
+    test('a forced update stays forced offline until withdrawn', () async {
+      final optional = release;
+      release = AppRelease(
+        version: release.version,
+        url: server.url,
+        mandatory: true,
+      );
+      await launch().check(force: false);
+
+      online = false;
+      final offline = launch();
+      expect((await offline.check(force: false)).mandatory, isTrue);
+      expect(await offline.shouldPrompt(), isTrue);
+
+      online = true;
+      release = optional;
+      expect((await launch().check(force: false)).mandatory, isFalse);
+    });
+
+    test('the release is fetched again before downloading', () async {
+      release = make(sha: apkSha, headers: {'authorization': 'secret'});
+      await launch().check(force: false);
+      expect(native.prefs.values.join(), isNot(contains('secret')));
+
+      final updater = launch();
+      await updater.check(force: false);
+      await updater.update();
+      expect(fetches, 2);
+      expect(server.requests.single.auth, 'secret');
+      expect(updater.value.status, UpdateStatus.installing);
+    });
+
+    test('a release that was withdrawn is not downloaded', () async {
+      await launch().check(force: false);
+      final updater = launch();
+      await updater.check(force: false);
+      release = make(version: '1.0.0+1');
+      await updater.update();
+      expect(updater.value.status, UpdateStatus.upToDate);
+      expect(server.requests, isEmpty);
+    });
+
+    test('a complete file is verified without downloading again', () async {
+      final updater = create();
+      await updater.check();
+      await updater.update();
+      File('${dir.path}/update.apk').renameSync('${dir.path}/update.apk.part');
+
+      final next = create();
+      expect((await next.check()).status, UpdateStatus.paused);
+      await next.update();
+      expect(next.value.status, UpdateStatus.installing);
+      expect(server.requests, hasLength(1));
+    });
+  });
+
   group('channel', () {
     Future<UpdateChannel> resolved() async => (await create().check()).channel;
 
@@ -381,6 +503,22 @@ void main() {
       await old.check();
       await old.update();
       expect(native.playStarts, [true, true]);
+    });
+
+    test('min_version holds while the manifest is unreachable', () async {
+      final old = create(
+        source: UpdateSource.custom(
+          (_) => AppRelease(
+            version: AppVersion.tryParse('3.0.0')!,
+            minVersion: AppVersion.tryParse('2.0.0'),
+          ),
+        ),
+      );
+      expect((await old.check()).mandatory, isTrue);
+      final broken = create(
+        source: UpdateSource.custom((_) => throw const SocketException('off')),
+      );
+      expect((await broken.check()).mandatory, isTrue);
     });
 
     test('a failed flow can be retried', () async {

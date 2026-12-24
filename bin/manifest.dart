@@ -12,6 +12,7 @@ Writes the update manifest for one or more APKs.
   --out          Output file. Default: update.json
   --version      Default: version from pubspec.yaml
   --min-version  Installed versions below this are forced to update
+  --min-sdk      Lowest Android API level the APKs run on (minSdk of the app)
   --notes        Release notes, or --notes-file to read them from a file
   --mandatory    Force everyone to update
 
@@ -19,6 +20,10 @@ Pass several APKs from a --split-per-abi build to publish one per ABI.
 ''';
 
 const _abis = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'];
+
+final _version = RegExp(
+  r'^[vV]?\d{1,15}(\.\d{1,15})*(-[0-9A-Za-z.-]+)?(\+\d{1,15})?$',
+);
 
 Never _exit(String message) {
   stderr.writeln('$message\n\n$_usage');
@@ -34,6 +39,7 @@ Future<void> main(List<String> args) async {
     '--out',
     '--version',
     '--min-version',
+    '--min-sdk',
     '--notes',
     '--notes-file',
   };
@@ -59,6 +65,19 @@ Future<void> main(List<String> args) async {
   if (apks.isEmpty) _exit('No APK given');
 
   final version = options['--version'] ?? _pubspecVersion();
+  for (final (name, value) in [
+    ('version', version),
+    ('--min-version', options['--min-version']),
+  ]) {
+    if (value != null && !_version.hasMatch(value)) {
+      _exit('$name "$value" is not a version like 1.4.0 or 1.4.0+27');
+    }
+  }
+  final rawMinSdk = options['--min-sdk'];
+  final minSdk = int.tryParse(rawMinSdk ?? '');
+  if (rawMinSdk != null && (minSdk == null || minSdk < 1)) {
+    _exit('--min-sdk "$rawMinSdk" is not an API level like 24');
+  }
   var base = options['--base-url'] ?? '';
   if (base.isNotEmpty && !base.endsWith('/')) base += '/';
 
@@ -82,6 +101,7 @@ Future<void> main(List<String> args) async {
   final manifest = {
     'version': version,
     'min_version': ?options['--min-version'],
+    'min_sdk': ?minSdk,
     if (mandatory) 'mandatory': true,
     'notes': ?notes,
     if (files.length == 1 && files.containsKey('universal'))

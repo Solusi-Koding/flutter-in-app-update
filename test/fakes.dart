@@ -20,6 +20,7 @@ class FakeNative extends NativeBridge {
   String? installer;
   final String? _directory;
 
+  int sdkInt = 35;
   int free = -1;
   bool allowed = true;
   String? invalid;
@@ -47,6 +48,7 @@ class FakeNative extends NativeBridge {
     directSupported: directSupported,
     abis: const ['arm64-v8a', 'armeabi-v7a'],
     osVersion: '17.0',
+    sdkInt: sdkInt,
   );
 
   @override

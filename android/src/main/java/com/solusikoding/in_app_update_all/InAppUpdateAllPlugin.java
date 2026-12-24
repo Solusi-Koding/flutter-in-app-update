@@ -139,6 +139,7 @@ public class InAppUpdateAllPlugin implements FlutterPlugin, ActivityAware, Metho
     map.put("directSupported", installer.isSupported());
     map.put("abis", Arrays.asList(Build.SUPPORTED_ABIS));
     map.put("osVersion", Build.VERSION.RELEASE);
+    map.put("sdkInt", Build.VERSION.SDK_INT);
     return map;
   }
 

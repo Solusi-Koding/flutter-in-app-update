@@ -84,6 +84,7 @@ class AppInfo {
     this.directSupported = false,
     this.abis = const [],
     this.osVersion = '',
+    this.sdkInt = 0,
   });
 
   final String packageName;
@@ -94,6 +95,9 @@ class AppInfo {
   final bool directSupported;
   final List<String> abis;
   final String osVersion;
+
+  /// Android API level, 0 elsewhere.
+  final int sdkInt;
 }
 
 @immutable

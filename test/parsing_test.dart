@@ -90,6 +90,15 @@ void main() {
       expect(notes('fr'), 'Hello');
     });
 
+    test('reads min_sdk and rejects malformed limits', () {
+      AppRelease parse(Map<String, dynamic> extra) =>
+          AppRelease.fromJson({'version': '2.0.0', 'url': 'a.apk', ...extra});
+      expect(parse({'min_sdk': 26}).minSdk, 26);
+      expect(parse({'min_version': '', 'min_sdk': null}).minVersion, isNull);
+      expect(() => parse({'min_version': 'latest'}), throwsFormatException);
+      expect(() => parse({'min_sdk': 'O'}), throwsFormatException);
+    });
+
     test('rejects a malformed checksum instead of skipping it', () {
       expect(
         () => AppRelease.fromJson({'version': '1.0.0', 'sha256': 'nope'}),

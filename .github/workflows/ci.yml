@@ -22,3 +22,49 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: dart pub publish --dry-run
+
+  minimum-flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.32.0
+      - run: flutter pub get --no-example
+      - run: flutter test
+
+  android:
+    # Our own runners are closed to public repositories.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: example
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Direct APK asks for the install permission
+        run: |
+          flutter build apk --release
+          grep -rq REQUEST_INSTALL_PACKAGES build/app/intermediates/merged_manifests/release
+      - name: App bundle for Google Play does not
+        run: |
+          flutter clean
+          flutter build appbundle --release
+          test -d build/app/intermediates/merged_manifests/release
+          ! grep -rq REQUEST_INSTALL_PACKAGES build/app/intermediates/merged_manifests/release
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter build ios --release --no-codesign
+        working-directory: example

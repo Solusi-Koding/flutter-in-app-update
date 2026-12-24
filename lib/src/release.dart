@@ -23,6 +23,7 @@ class AppRelease {
     this.notes,
     this.mandatory = false,
     this.minVersion,
+    this.minSdk,
     this.headers = const {},
   });
 
@@ -44,6 +45,10 @@ class AppRelease {
   /// Installed versions older than this must update.
   final AppVersion? minVersion;
 
+  /// Lowest Android API level the APK runs on. Older devices are not offered
+  /// this release.
+  final int? minSdk;
+
   /// Sent with the APK request, but never to another host after a redirect.
   final Map<String, String> headers;
 
@@ -55,12 +60,13 @@ class AppRelease {
 
   Map<String, dynamic> toJson() => {
     'version': '$version',
-    'url': '$url',
+    if (url != null) 'url': '$url',
     'sha256': ?sha256,
     'size': ?size,
     'notes': ?notes,
     'mandatory': mandatory,
     if (minVersion != null) 'min_version': '$minVersion',
+    'min_sdk': ?minSdk,
   };
 
   /// Parses the manifest format described in the README.
@@ -97,7 +103,16 @@ class AppRelease {
       throw const FormatException('Manifest "sha256" is not a SHA-256 digest');
     }
     final size = file['size'];
-    final minVersion = json['min_version'];
+    final rawMinVersion = '${json['min_version'] ?? ''}'.trim();
+    final minVersion = AppVersion.tryParse(rawMinVersion);
+    if (rawMinVersion.isNotEmpty && minVersion == null) {
+      throw const FormatException('Manifest "min_version" is not a version');
+    }
+    final rawMinSdk = '${file['min_sdk'] ?? json['min_sdk'] ?? ''}'.trim();
+    final minSdk = int.tryParse(rawMinSdk);
+    if (rawMinSdk.isNotEmpty && minSdk == null) {
+      throw const FormatException('Manifest "min_sdk" is not an API level');
+    }
 
     return AppRelease(
       version: version,
@@ -106,9 +121,8 @@ class AppRelease {
       size: size is num && size > 0 ? size.toInt() : null,
       notes: _notes(json['notes'], languageCode),
       mandatory: json['mandatory'] == true,
-      minVersion: minVersion == null
-          ? null
-          : AppVersion.tryParse('$minVersion'),
+      minVersion: minVersion,
+      minSdk: minSdk,
     );
   }
 

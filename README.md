@@ -71,12 +71,13 @@ It reads the version from `pubspec.yaml` and fills in size and SHA-256. For `--s
   "sha256": "…",
   "size": 18234567,
   "min_version": "1.2.0",
+  "min_sdk": 24,
   "mandatory": false,
   "notes": { "en": "Faster checkout", "id": "Kasir lebih cepat" }
 }
 ```
 
-Only `version` and `url` are required. `url` may be relative to the manifest. `notes` takes a string, a list, or a map of languages. Per-ABI builds use `apks` instead of `url`:
+Only `version` and `url` are required. Set `min_sdk` (`--min-sdk`) to the app's minSdk, so devices with an older Android are not offered an APK they cannot install. `url` may be relative to the manifest. `notes` takes a string, a list, or a map of languages. Per-ABI builds use `apks` instead of `url`:
 
 ```json
 {
@@ -140,7 +141,7 @@ Keep the gate and replace only the dialog with `dialogBuilder`. Change texts by 
 
 | `AppUpdater` option | Default | |
 | --- | --- | --- |
-| `checkInterval` | 6 hours | Time between automatic checks |
+| `checkInterval` | 6 hours | Time between automatic checks, also across restarts. Google Play and mandatory updates are checked on every launch |
 | `remindAfter` | 1 day | How long "Later" lasts |
 | `appStoreCountry` | device region, then `us` | Storefront to look up |
 | `appStoreSheet` | `true` | Store page inside the app instead of the App Store app |
@@ -149,6 +150,7 @@ Keep the gate and replace only the dialog with `dialogBuilder`. Change texts by 
 ## Good to know
 
 - **Apps on `material_ui`** work as they are, but the built-in UI falls back to the default Material theme. Put `MaterialUiCompatibilityBridge` around the gate to pass your theme on.
+- **Android developer verification.** Since September 30, 2026, Google requires apps on certified devices in Brazil, Indonesia, Singapore and Thailand to be registered by a verified developer, with more countries to follow. Register your package name and signing key before handing out APKs, see [the guide](https://developer.android.com/developer-verification/guides).
 - **Same signing key.** Android only installs an update signed with the same key as the installed app. A debug build cannot update to a release build.
 - **Do not go from split to universal APKs** without raising the build number above the split codes. `--split-per-abi` turns build 27 into 2027 on arm64, and Android treats a universal 27 as a downgrade.
 - **Build-only updates of split APKs** (`1.0.0+1` to `1.0.0+2`) are detected while the build number is below 1000. Above that, raise the version name.

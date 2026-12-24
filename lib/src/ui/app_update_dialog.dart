@@ -31,6 +31,18 @@ Future<void> showAppUpdateDialog(
   _open[updater] = true;
   final navigator = Navigator.of(context, rootNavigator: true);
   var dismissed = false;
+  ModalRoute<Object?>? route;
+  // The release can be withdrawn while the dialog is open.
+  void closeWhenGone() {
+    final current = route;
+    if (updater.value.status == UpdateStatus.upToDate &&
+        current != null &&
+        current.isActive) {
+      navigator.removeRoute(current);
+    }
+  }
+
+  updater.addListener(closeWhenGone);
   try {
     // A router replacing its pages (splash to home, login redirect) silently
     // removes the dialog with them, so bring it back until the user closes it.
@@ -40,20 +52,24 @@ Future<void> showAppUpdateDialog(
       await _show(
         host,
         dismissible: !updater.value.mandatory,
-        builder: (context) => ValueListenableBuilder(
-          valueListenable: updater,
-          builder: (context, state, _) => PopScope(
-            canPop: !state.mandatory,
-            onPopInvokedWithResult: (didPop, _) => dismissed |= didPop,
-            child:
-                builder?.call(context, updater, state) ??
-                AppUpdateDialog(updater: updater, strings: strings),
-          ),
-        ),
+        builder: (context) {
+          route = ModalRoute.of(context);
+          return ValueListenableBuilder(
+            valueListenable: updater,
+            builder: (context, state, _) => PopScope(
+              canPop: !state.mandatory,
+              onPopInvokedWithResult: (didPop, _) => dismissed |= didPop,
+              child:
+                  builder?.call(context, updater, state) ??
+                  AppUpdateDialog(updater: updater, strings: strings),
+            ),
+          );
+        },
       );
       if (!dismissed) await WidgetsBinding.instance.endOfFrame;
     }
   } finally {
+    updater.removeListener(closeWhenGone);
     _open[updater] = null;
   }
   if (!dismissed) return;
@@ -220,7 +236,8 @@ class AppUpdateDialog extends StatelessWidget {
           onPressed: updater.openStorePage,
           child: Text(direct ? texts.openBrowser : texts.openStore),
         ),
-        primary(texts.retry),
+        if (state.error?.code != UpdateErrorCode.incompatible)
+          primary(texts.retry),
       ],
       _ => [?dismiss(texts.later), primary(texts.update)],
     };

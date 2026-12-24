@@ -1,3 +1,12 @@
+## 1.0.1
+
+- `min_sdk` in the manifest and `--min-sdk` in the `manifest` command: devices below it are not offered the update. Without it, an APK the device cannot install is downloaded once at most and never locks the user out.
+- A forced update stays forced when the app is reopened offline.
+- `checkInterval` now holds across restarts.
+- A malformed `min_version` is reported instead of ignored, and the `manifest` command validates versions.
+- A download interrupted during verification is no longer fetched again.
+- The dialog closes when the release is withdrawn.
+
 ## 1.0.0
 
 First release.

@@ -42,6 +42,7 @@ class NativeBridge {
       directSupported: map['directSupported'] == true,
       abis: (map['abis'] as List).cast<String>(),
       osVersion: '${map['osVersion']}',
+      sdkInt: map['sdkInt'] as int? ?? 0,
     );
   }
 
