@@ -1,0 +1,77 @@
+group = 'com.solusikoding.in_app_update_all'
+version = '1.0'
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.7.3'
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+
+// Decides whether REQUEST_INSTALL_PACKAGES is merged into the host app.
+// Google Play rejects apps that declare it without need, so it stays opt-in.
+def resolveChannel = {
+    def channel = null
+    def defines = project.findProperty('dart-defines')?.toString() ?: ''
+    defines.split(',').findAll { it }.each { encoded ->
+        try {
+            def decoded = new String(encoded.trim().decodeBase64(), 'UTF-8')
+            if (decoded.startsWith('UPDATE_CHANNEL=')) {
+                channel = decoded.substring('UPDATE_CHANNEL='.length())
+            }
+        } catch (ignored) {
+        }
+    }
+    channel = (channel ?: project.findProperty('inAppUpdate.channel') ?: 'play').toString().trim().toLowerCase()
+    if (channel == 'auto') {
+        def bundling = gradle.startParameter.taskNames.any { it.toLowerCase().contains('bundle') }
+        channel = bundling ? 'play' : 'direct'
+    }
+    if (!(channel in ['play', 'direct'])) {
+        throw new GradleException("in_app_update_all: unknown update channel '${channel}'. Use play, direct or auto.")
+    }
+    return channel
+}
+
+def updateChannel = resolveChannel()
+logger.lifecycle("in_app_update_all: building for the '${updateChannel}' channel")
+
+android {
+    namespace = 'com.solusikoding.in_app_update_all'
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 21
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    if (updateChannel == 'direct') {
+        sourceSets {
+            main {
+                manifest.srcFile 'src/direct/AndroidManifest.xml'
+                res.srcDirs += 'src/direct/res'
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.play:app-update:2.1.0'
+    implementation 'androidx.core:core:1.13.1'
+}

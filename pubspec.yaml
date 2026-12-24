@@ -1,0 +1,38 @@
+name: in_app_update_all
+description: "In-app updates in one widget: direct APK download and install, Google Play In-App Updates, and the App Store. Resume, checksums, forced updates, ready-made UI."
+version: 1.0.0
+homepage: https://github.com/Solusi-Koding/flutter-in-app-update
+repository: https://github.com/Solusi-Koding/flutter-in-app-update
+issue_tracker: https://github.com/Solusi-Koding/flutter-in-app-update/issues
+topics:
+  - update
+  - in-app-update
+  - apk
+  - google-play
+  - app-store
+
+environment:
+  sdk: ^3.8.0
+  flutter: ">=3.32.0"
+
+dependencies:
+  crypto: ^3.0.6
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+executables:
+  in_app_update_all: manifest
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.solusikoding.in_app_update_all
+        pluginClass: InAppUpdateAllPlugin
+      ios:
+        pluginClass: InAppUpdateAllPlugin
