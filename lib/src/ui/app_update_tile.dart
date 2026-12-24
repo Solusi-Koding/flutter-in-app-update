@@ -1,3 +1,5 @@
+// material_ui needs Flutter 3.47, too new for many apps this supports.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -42,27 +44,30 @@ class AppUpdateTile extends StatelessWidget {
         ].join(' · '),
         UpdateStatus.idle => state.installed?.name,
       };
-      return ListTile(
-        leading: Badge(
-          isLabelVisible: state.hasUpdate,
-          child: const Icon(Icons.system_update_outlined),
+      return Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          leading: Badge(
+            isLabelVisible: state.hasUpdate,
+            child: const Icon(Icons.system_update_outlined),
+          ),
+          title: Text(texts.check),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          trailing: checking
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : null,
+          onTap: checking
+              ? null
+              : () => checkForAppUpdate(
+                  context,
+                  updater,
+                  strings: strings,
+                  builder: dialogBuilder,
+                ),
         ),
-        title: Text(texts.check),
-        subtitle: subtitle == null ? null : Text(subtitle),
-        trailing: checking
-            ? const SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : null,
-        onTap: checking
-            ? null
-            : () => checkForAppUpdate(
-                context,
-                updater,
-                strings: strings,
-                builder: dialogBuilder,
-              ),
       );
     },
   );

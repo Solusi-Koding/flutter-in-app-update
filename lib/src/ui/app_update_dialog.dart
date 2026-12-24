@@ -1,3 +1,5 @@
+// material_ui needs Flutter 3.47, too new for many apps this supports.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -35,9 +37,9 @@ Future<void> showAppUpdateDialog(
     while (!dismissed && updater.value.hasUpdate) {
       final host = navigator.context;
       if (!host.mounted) break;
-      await showDialog<void>(
-        context: host,
-        barrierDismissible: !updater.value.mandatory,
+      await _show(
+        host,
+        dismissible: !updater.value.mandatory,
         builder: (context) => ValueListenableBuilder(
           valueListenable: updater,
           builder: (context, state, _) => PopScope(
@@ -61,14 +63,16 @@ Future<void> showAppUpdateDialog(
 
 /// Checks right away and reports the outcome: the dialog when there is an
 /// update, a snack bar otherwise. Meant for a "Check for updates" button.
-Future<void> checkForAppUpdate(
+///
+/// The snack bar needs a `ScaffoldMessenger`; without one use the result.
+Future<UpdateState> checkForAppUpdate(
   BuildContext context,
   AppUpdater updater, {
   AppUpdateStrings? strings,
   AppUpdateDialogBuilder? builder,
 }) async {
   final state = await updater.check();
-  if (!context.mounted) return;
+  if (!context.mounted) return state;
   if (state.hasUpdate) {
     await showAppUpdateDialog(
       context,
@@ -76,7 +80,7 @@ Future<void> checkForAppUpdate(
       strings: strings,
       builder: builder,
     );
-    return;
+    return state;
   }
   final texts = strings ?? AppUpdateStrings.of(context);
   ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -88,6 +92,59 @@ Future<void> checkForAppUpdate(
       ),
     ),
   );
+  return state;
+}
+
+// Unlike showDialog this does not require MaterialLocalizations above it, which
+// apps built on material_ui or cupertino do not have.
+Future<void> _show(
+  BuildContext context, {
+  required bool dismissible,
+  required WidgetBuilder builder,
+}) {
+  final themes = InheritedTheme.capture(
+    from: context,
+    to: Navigator.of(context, rootNavigator: true).context,
+  );
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: dismissible,
+    barrierLabel: AppUpdateStrings.of(context).later,
+    barrierColor: Colors.black54,
+    transitionDuration: const Duration(milliseconds: 150),
+    transitionBuilder: (_, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+    pageBuilder: (context, _, _) {
+      Widget child = themes.wrap(SafeArea(child: Builder(builder: builder)));
+      if (Localizations.of<MaterialLocalizations>(
+            context,
+            MaterialLocalizations,
+          ) ==
+          null) {
+        child = Localizations.override(
+          context: context,
+          delegates: const [_FallbackLocalizations()],
+          child: child,
+        );
+      }
+      return child;
+    },
+  );
+}
+
+class _FallbackLocalizations
+    extends LocalizationsDelegate<MaterialLocalizations> {
+  const _FallbackLocalizations();
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<MaterialLocalizations> load(Locale locale) =>
+      DefaultMaterialLocalizations.load(locale);
+
+  @override
+  bool shouldReload(_FallbackLocalizations old) => false;
 }
 
 /// The default dialog. It follows the app's theme.

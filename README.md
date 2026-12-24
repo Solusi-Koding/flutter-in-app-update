@@ -148,6 +148,7 @@ Keep the gate and replace only the dialog with `dialogBuilder`. Change texts by 
 
 ## Good to know
 
+- **Apps on `material_ui`** work as they are, but the built-in UI falls back to the default Material theme. Put `MaterialUiCompatibilityBridge` around the gate to pass your theme on.
 - **Same signing key.** Android only installs an update signed with the same key as the installed app. A debug build cannot update to a release build.
 - **Do not go from split to universal APKs** without raising the build number above the split codes. `--split-per-abi` turns build 27 into 2027 on arm64, and Android treats a universal 27 as a downgrade.
 - **Build-only updates of split APKs** (`1.0.0+1` to `1.0.0+2`) are detected while the build number is below 1000. Above that, raise the version name.

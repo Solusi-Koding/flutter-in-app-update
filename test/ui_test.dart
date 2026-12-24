@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_update_all/in_app_update_all.dart';
@@ -102,6 +103,32 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('works without any Material ancestor, in any locale', (
+    tester,
+  ) async {
+    final updater = create();
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        locale: const Locale('id'),
+        supportedLocales: const [Locale('id')],
+        localizationsDelegates: const [DefaultWidgetsLocalizations.delegate],
+        pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+          pageBuilder: (context, _, _) => builder(context),
+        ),
+        builder: (context, child) =>
+            AppUpdateGate(updater: updater, child: child!),
+        home: Center(child: AppUpdateTile(updater: updater)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Pembaruan tersedia'), findsOneWidget);
+    await tester.tap(find.text('Nanti'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
   });
 
   testWidgets('long notes scroll on a small screen', (tester) async {
